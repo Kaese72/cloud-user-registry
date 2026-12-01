@@ -22,10 +22,14 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humamux"
 	"github.com/gorilla/mux"
 
-	_ "go.elastic.co/apm/module/apmsql/mysql"
+	"github.com/Kaese72/huemie-lib/telemetry"
+	_ "github.com/go-sql-driver/mysql"
 )
 
 func main() {
+	shutdownTelemetry := telemetry.Setup(context.Background(), "cloud-user-registry")
+	defer shutdownTelemetry(context.Background())
+
 	if err := config.Loaded.Validate(); err != nil {
 		logging.Error(err.Error(), context.TODO())
 		os.Exit(1)
@@ -105,13 +109,13 @@ func main() {
 	internalAPI := humamux.New(internalRouter, internalHumaConfig)
 	huma.Get(internalAPI, "/cloud-user-registry/v0/internal/groups/{groupId:[0-9]+}/members/{userId:[0-9]+}", internalApp.GetGroupMember)
 	go func() {
-		if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.InternalPort), internalRouter); err != nil {
+		if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.InternalPort), telemetry.Router(internalRouter)); err != nil {
 			logging.Error(err.Error(), context.TODO())
 			os.Exit(1)
 		}
 	}()
 
-	if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.Port), router); err != nil {
+	if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.Port), telemetry.Router(router)); err != nil {
 		logging.Error(err.Error(), context.TODO())
 	}
 }
