@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Kaese72/cloud-user-registry/cloudtoken"
+	"github.com/Kaese72/cloud-user-registry/internal/adminwebapp"
 	"github.com/Kaese72/cloud-user-registry/internal/authwebapp"
 	"github.com/Kaese72/cloud-user-registry/internal/config"
 	"github.com/Kaese72/cloud-user-registry/internal/groupwebapp"
@@ -59,6 +60,7 @@ func main() {
 	userApp := userwebapp.NewWebApp(dbPersistence, &privateKey.PublicKey)
 	groupApp := groupwebapp.NewWebApp(dbPersistence, &privateKey.PublicKey)
 	passwordResetApp := passwordresetwebapp.NewWebApp(dbPersistence, mailer.New(config.Loaded.SMTP), config.Loaded.PasswordReset)
+	adminApp := adminwebapp.NewWebApp(dbPersistence, &privateKey.PublicKey)
 	internalApp := internalwebapp.NewWebApp(dbPersistence, internalwebapp.ParseTokenList(config.Loaded.Auth.ServiceTokens))
 
 	router := mux.NewRouter()
@@ -100,6 +102,10 @@ func main() {
 	huma.Post(api, "/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/accept", groupApp.AcceptInvitation)
 	huma.Post(api, "/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/decline", groupApp.DeclineInvitation)
 
+	// Platform admin endpoints - see the README's "Platform admins".
+	huma.Get(api, "/cloud-user-registry/v0/admin/users", adminApp.ListUsers)
+	huma.Delete(api, "/cloud-user-registry/v0/admin/users/{userId:[0-9]+}", adminApp.DeleteUser)
+
 	// Internal-only API for other cloud services, on its own port so the
 	// public ingress can never route to it.
 	internalRouter := mux.NewRouter()
@@ -108,6 +114,7 @@ func main() {
 	internalHumaConfig.DocsPath = ""
 	internalAPI := humamux.New(internalRouter, internalHumaConfig)
 	huma.Get(internalAPI, "/cloud-user-registry/v0/internal/groups/{groupId:[0-9]+}/members/{userId:[0-9]+}", internalApp.GetGroupMember)
+	huma.Get(internalAPI, "/cloud-user-registry/v0/internal/users/{userId:[0-9]+}/platform-admin", internalApp.GetPlatformAdmin)
 	go func() {
 		if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.InternalPort), telemetry.Router(internalRouter)); err != nil {
 			logging.Error(err.Error(), context.TODO())

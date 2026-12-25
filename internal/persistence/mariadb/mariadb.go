@@ -19,6 +19,7 @@ var (
 	_ persistence.GroupPersistenceDB         = mariadbPersistence{}
 	_ persistence.InvitationPersistenceDB    = mariadbPersistence{}
 	_ persistence.PasswordResetPersistenceDB = mariadbPersistence{}
+	_ persistence.AdminPersistenceDB         = mariadbPersistence{}
 )
 
 type mariadbPersistence struct {

@@ -116,6 +116,52 @@ type PasswordResetPersistenceDB interface {
 	UpdatePassword(ctx context.Context, id int64, passwordHash string) error
 }
 
+// AdminUserGroup is one Group membership of a user, as a platform admin sees
+// it. MemberCount is the Group's total number of members, so a caller can
+// tell which Groups would be deleted along with the user (MemberCount 1).
+type AdminUserGroup struct {
+	Group
+	Membership
+	MemberCount int
+}
+
+// AdminUser is a user as a platform admin sees it: their profile, whether
+// they are a platform admin themselves, and every Group they belong to.
+type AdminUser struct {
+	User
+	PlatformAdmin bool
+	CreatedAt     time.Time
+	Groups        []AdminUserGroup
+}
+
+// ErrOwnsSharedGroup is returned by DeleteUser when the user owns a Group
+// that has other members. Deleting them would leave that Group without an
+// owner, so the deletion is refused instead. Groups lists those Groups.
+type ErrOwnsSharedGroup struct {
+	Groups []Group
+}
+
+func (e ErrOwnsSharedGroup) Error() string {
+	return "user owns a group that has other members"
+}
+
+// AdminPersistenceDB backs the platform admin endpoints (see adminwebapp) and
+// the internal "is this user a platform admin" lookup other services use.
+type AdminPersistenceDB interface {
+	// IsPlatformAdmin reports whether userID is a platform admin. A user
+	// that does not exist is not one, and is not an error.
+	IsPlatformAdmin(ctx context.Context, userID int64) (bool, error)
+	// ListUsersWithGroups returns every user with all their Group
+	// memberships, ordered by username.
+	ListUsersWithGroups(ctx context.Context) ([]AdminUser, error)
+	// DeleteUser deletes a user, their memberships, invitations and password
+	// resets, and every Group in which they were the only member. It does so
+	// in one transaction and returns the ids of the deleted Groups. It
+	// refuses with ErrOwnsSharedGroup if the user owns a Group that has other
+	// members, and returns sql.ErrNoRows if the user does not exist.
+	DeleteUser(ctx context.Context, userID int64) (deletedGroupIDs []int64, err error)
+}
+
 // PasswordReset is a pending offer for userId to set a new password,
 // redeemable once before expiresAt.
 type PasswordReset struct {

@@ -126,6 +126,17 @@ func (app webApp) Login(ctx context.Context, input *struct {
 	if cookie, err := fakeReq.Cookie(refreshCookieName); err == nil {
 		userID, groupID, err := tokens.ValidateRefreshToken(app.refreshSecret, cookie.Value)
 		if err == nil {
+			// The refresh token outlives changes to the account: the user may
+			// since have been deleted, removed from the group, or the group
+			// deleted. Only refresh while they are still a member of it;
+			// otherwise fall through and require a password login.
+			_, err = app.persistence.GetMembership(ctx, groupID, userID)
+			if err != nil && err != sql.ErrNoRows {
+				logging.ErrorErr(err, ctx)
+				return nil, huma.Error500InternalServerError("failed to verify group membership")
+			}
+		}
+		if err == nil {
 			useToken, refreshToken, err := app.issueTokenPair(userID, groupID)
 			if err != nil {
 				logging.ErrorErr(err, ctx)

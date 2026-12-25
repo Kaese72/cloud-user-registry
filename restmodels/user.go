@@ -8,6 +8,13 @@ type UserResponse struct {
 	Email    string `json:"email"`
 }
 
+// MeResponse is the caller's own profile. PlatformAdmin tells cloud-ui
+// whether to show the admin pages; the admin endpoints check it themselves.
+type MeResponse struct {
+	UserResponse
+	PlatformAdmin bool `json:"platformAdmin"`
+}
+
 type UpdateUserRequest struct {
 	Name    string `json:"name" minLength:"1" maxLength:"255"`
 	Surname string `json:"surname" minLength:"1" maxLength:"255"`

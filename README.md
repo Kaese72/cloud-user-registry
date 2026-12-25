@@ -34,6 +34,44 @@ You should be able to register a new user where you simply need to provide the i
 
 If you are an *administrator* of a **Group**, you should be able to invite other **Users** to the **Group**
 
+## Platform admins
+
+A *platform admin* operates Humi Cloud itself. This is unrelated to a
+**Group**'s *admin* flag, which only grants powers within that one Group.
+A platform admin can:
+
+* list every **User**, with all their **Group** memberships
+  (`GET /cloud-user-registry/v0/admin/users`)
+* delete a **User** (`DELETE /cloud-user-registry/v0/admin/users/{userId}`).
+  Their memberships, invitations and password resets go with them, and so
+  does every **Group** in which they were the only member. Deletion is
+  refused (`409`) if they *own* a **Group** that has other members, since
+  that Group would be left without an owner, and a platform admin can't
+  delete themselves (`400`). The response lists the deleted Group ids.
+  Appliances owned by those Groups live in appliance-registry and are not
+  touched here; cloud-ui asks the admin to delete them first.
+* list and delete any **Appliance**, through appliance-registry's own admin
+  endpoints (see its README), which ask this service whether the caller is
+  a platform admin.
+
+It is the `platformAdmin` column of `users`. Nothing in the API grants or
+removes it; set it in the database:
+
+```sql
+UPDATE users SET platformAdmin = TRUE WHERE username = '<username>';
+```
+
+It is not in the `use` token. Every admin endpoint looks it up on each
+call, so removing it takes effect immediately. `GET /users/me` returns it
+as `platformAdmin` so cloud-ui knows whether to show the admin pages, and
+the internal listener answers other services at
+`GET /cloud-user-registry/v0/internal/users/{userId}/platform-admin`.
+
+A deleted user's `use` token stays valid until it expires (at most
+`use-token-expiry-minutes`), but their refresh token stops working at once:
+a refresh is only honoured while the user is still a member of the Group it
+was issued for.
+
 # Architecture
 
 * Data stored in MariaDB

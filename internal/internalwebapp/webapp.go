@@ -17,6 +17,7 @@ import (
 type persistenceDB interface {
 	GetUserByID(ctx context.Context, id int64) (persistence.User, error)
 	GetMembership(ctx context.Context, groupID int64, userID int64) (persistence.Membership, error)
+	IsPlatformAdmin(ctx context.Context, userID int64) (bool, error)
 }
 
 type webApp struct {
@@ -91,4 +92,27 @@ func (app webApp) GetGroupMember(ctx context.Context, input *struct {
 			ID: user.ID, Username: user.Username, Name: user.Name, Surname: user.Surname, Email: user.Email,
 		},
 	}}, nil
+}
+
+// GetPlatformAdmin reports whether userId is a platform admin (see the
+// README's "Platform admins"). Other services, such as appliance-registry,
+// use it to authorize their own admin endpoints. A user that does not exist
+// is reported as not being one.
+func (app webApp) GetPlatformAdmin(ctx context.Context, input *struct {
+	Authorization string `header:"Authorization"`
+	UserID        int64  `path:"userId"`
+}) (*struct {
+	Body restmodels.PlatformAdminResponse
+}, error) {
+	if !app.checkServiceToken(input.Authorization) {
+		return nil, huma.Error401Unauthorized("invalid service token")
+	}
+	platformAdmin, err := app.persistence.IsPlatformAdmin(ctx, input.UserID)
+	if err != nil {
+		logging.ErrorErr(err, ctx)
+		return nil, huma.Error500InternalServerError("failed to check platform admin")
+	}
+	return &struct {
+		Body restmodels.PlatformAdminResponse
+	}{Body: restmodels.PlatformAdminResponse{PlatformAdmin: platformAdmin}}, nil
 }

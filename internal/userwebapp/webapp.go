@@ -15,12 +15,17 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+type persistenceDB interface {
+	persistence.UserPersistenceDB
+	IsPlatformAdmin(ctx context.Context, userID int64) (bool, error)
+}
+
 type webApp struct {
-	persistence persistence.UserPersistenceDB
+	persistence persistenceDB
 	publicKey   *rsa.PublicKey
 }
 
-func NewWebApp(p persistence.UserPersistenceDB, publicKey *rsa.PublicKey) webApp {
+func NewWebApp(p persistenceDB, publicKey *rsa.PublicKey) webApp {
 	return webApp{persistence: p, publicKey: publicKey}
 }
 
@@ -28,28 +33,41 @@ func toUserResponse(user persistence.User) restmodels.UserResponse {
 	return restmodels.UserResponse{ID: user.ID, Username: user.Username, Name: user.Name, Surname: user.Surname, Email: user.Email}
 }
 
-func (app webApp) GetMe(ctx context.Context, input *struct {
-	Authorization string `header:"Authorization"`
-}) (*struct {
-	Body restmodels.UserResponse
+// meResponse loads the caller's profile together with whether they are a
+// platform admin.
+func (app webApp) meResponse(ctx context.Context, userID int64) (*struct {
+	Body restmodels.MeResponse
 }, error) {
-	userID, _, err := cloudtoken.FromAuthHeader(app.publicKey, input.Authorization)
-	if err != nil {
-		return nil, huma.Error401Unauthorized("invalid or expired token")
-	}
 	user, err := app.persistence.GetUserByID(ctx, userID)
 	if err != nil {
 		logging.ErrorErr(err, ctx)
 		return nil, huma.Error500InternalServerError("failed to get user")
 	}
-	return &struct{ Body restmodels.UserResponse }{Body: toUserResponse(user)}, nil
+	platformAdmin, err := app.persistence.IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		logging.ErrorErr(err, ctx)
+		return nil, huma.Error500InternalServerError("failed to get user")
+	}
+	return &struct{ Body restmodels.MeResponse }{Body: restmodels.MeResponse{UserResponse: toUserResponse(user), PlatformAdmin: platformAdmin}}, nil
+}
+
+func (app webApp) GetMe(ctx context.Context, input *struct {
+	Authorization string `header:"Authorization"`
+}) (*struct {
+	Body restmodels.MeResponse
+}, error) {
+	userID, _, err := cloudtoken.FromAuthHeader(app.publicKey, input.Authorization)
+	if err != nil {
+		return nil, huma.Error401Unauthorized("invalid or expired token")
+	}
+	return app.meResponse(ctx, userID)
 }
 
 func (app webApp) UpdateMe(ctx context.Context, input *struct {
 	Authorization string `header:"Authorization"`
 	Body          restmodels.UpdateUserRequest
 }) (*struct {
-	Body restmodels.UserResponse
+	Body restmodels.MeResponse
 }, error) {
 	userID, _, err := cloudtoken.FromAuthHeader(app.publicKey, input.Authorization)
 	if err != nil {
@@ -65,12 +83,7 @@ func (app webApp) UpdateMe(ctx context.Context, input *struct {
 		logging.ErrorErr(err, ctx)
 		return nil, huma.Error500InternalServerError("failed to update user")
 	}
-	user, err := app.persistence.GetUserByID(ctx, userID)
-	if err != nil {
-		logging.ErrorErr(err, ctx)
-		return nil, huma.Error500InternalServerError("failed to retrieve updated user")
-	}
-	return &struct{ Body restmodels.UserResponse }{Body: toUserResponse(user)}, nil
+	return app.meResponse(ctx, userID)
 }
 
 func (app webApp) UpdateMyPassword(ctx context.Context, input *struct {
