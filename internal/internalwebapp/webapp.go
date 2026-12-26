@@ -1,12 +1,12 @@
-// Package internalwebapp holds endpoints meant for other cloud services,
-// authenticated with a static service token instead of a user's use token.
+// Package internalwebapp holds endpoints meant for other cloud services. The
+// handlers don't authenticate the caller: they must only be registered on the
+// internal listener, whose router requires an allow-listed Kubernetes
+// ServiceAccount (huemie-lib/k8sauth, see main.go).
 package internalwebapp
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
-	"strings"
 
 	"github.com/Kaese72/cloud-user-registry/internal/logging"
 	"github.com/Kaese72/cloud-user-registry/internal/persistence"
@@ -21,39 +21,11 @@ type persistenceDB interface {
 }
 
 type webApp struct {
-	persistence   persistenceDB
-	serviceTokens []string
+	persistence persistenceDB
 }
 
-func NewWebApp(p persistenceDB, serviceTokens []string) webApp {
-	return webApp{persistence: p, serviceTokens: serviceTokens}
-}
-
-// ParseTokenList splits a comma-separated config value into the set of
-// currently-valid service tokens. More than one may be valid at once so a
-// token can be rotated without a synchronized cutover.
-func ParseTokenList(raw string) []string {
-	var out []string
-	for _, t := range strings.Split(raw, ",") {
-		t = strings.TrimSpace(t)
-		if t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-func (app webApp) checkServiceToken(authHeader string) bool {
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		return false
-	}
-	provided := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-	for _, configured := range app.serviceTokens {
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(configured)) == 1 {
-			return true
-		}
-	}
-	return false
+func NewWebApp(p persistenceDB) webApp {
+	return webApp{persistence: p}
 }
 
 // GetGroupMember reports whether userId is currently a member of groupId,
@@ -61,15 +33,11 @@ func (app webApp) checkServiceToken(authHeader string) bool {
 // establish a cloud user's identity at login and to re-check that access has
 // not been revoked since.
 func (app webApp) GetGroupMember(ctx context.Context, input *struct {
-	Authorization string `header:"Authorization"`
-	GroupID       int64  `path:"groupId"`
-	UserID        int64  `path:"userId"`
+	GroupID int64 `path:"groupId"`
+	UserID  int64 `path:"userId"`
 }) (*struct {
 	Body restmodels.MemberAccessResponse
 }, error) {
-	if !app.checkServiceToken(input.Authorization) {
-		return nil, huma.Error401Unauthorized("invalid service token")
-	}
 	if _, err := app.persistence.GetMembership(ctx, input.GroupID, input.UserID); err != nil {
 		if err == sql.ErrNoRows {
 			return &struct {
@@ -99,14 +67,10 @@ func (app webApp) GetGroupMember(ctx context.Context, input *struct {
 // use it to authorize their own admin endpoints. A user that does not exist
 // is reported as not being one.
 func (app webApp) GetPlatformAdmin(ctx context.Context, input *struct {
-	Authorization string `header:"Authorization"`
-	UserID        int64  `path:"userId"`
+	UserID int64 `path:"userId"`
 }) (*struct {
 	Body restmodels.PlatformAdminResponse
 }, error) {
-	if !app.checkServiceToken(input.Authorization) {
-		return nil, huma.Error401Unauthorized("invalid service token")
-	}
 	platformAdmin, err := app.persistence.IsPlatformAdmin(ctx, input.UserID)
 	if err != nil {
 		logging.ErrorErr(err, ctx)

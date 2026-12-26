@@ -83,6 +83,9 @@ was issued for.
   * `cloudtoken.Sign` issues a `use` token; only this service, which holds the private key, should call it.
   * This is *not* the authentication service's `use` token (`authentication/usertoken`): that one is issued per appliance, has no group, and is signed with a different key. The refresh token stays private to this service (`internal/tokens`).
   * The package depends only on the JWT library and `huemie-lib`, so importing it does not pull this service's own dependencies (database driver, SMTP, ...) into the importing service.
+* Other cloud services use a separate internal-only listener (`INTERNAL_PORT`, 8081), never routed by the public ingress. They authenticate as their own Kubernetes ServiceAccount, with a projected token for the audience `humi-cloud-user-registry-internal` (`INTERNAL_TOKEN_AUDIENCE`), verified with the TokenReview API (`huemie-lib/k8sauth`). The allowed ServiceAccounts are hardcoded in `main.go`.
+  * `KUBERNETES_APISERVER_PROXY_URL` is the HTTP CONNECT proxy to reach the Kubernetes API through, if any.
+  * `DEBUG_NAMESPACE`, for local development only, is the namespace callers must be in when not running in a pod.
 * Link table between **Users** and **Groups**, containing the role of the user (*admin*=`true` or not)
 * Only *admins* can add or remove the *admin* flag on links to **Users** of **Groups** they are *admin* over
 * When a new **Group** is created, the creator (generally via registration) becomes *owner* (tracked in link table) and this can not be changed, even by *admins*

@@ -23,9 +23,17 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humamux"
 	"github.com/gorilla/mux"
 
+	"github.com/Kaese72/huemie-lib/k8sauth"
 	"github.com/Kaese72/huemie-lib/telemetry"
 	_ "github.com/go-sql-driver/mysql"
 )
+
+// internalTrustedServiceAccountNames are the only Kubernetes ServiceAccounts
+// allowed to call the internal listener -- see k8sauth.RequireServiceAccount.
+// Hardcoded, not configuration: who may look up users is a security boundary
+// of this service, not a per-deployment knob. Each caller needs its own
+// ServiceAccount: never add "default", which every pod without one runs as.
+var internalTrustedServiceAccountNames = []string{"appliance-registry", "subscription-service"}
 
 func main() {
 	shutdownTelemetry := telemetry.Setup(context.Background(), "cloud-user-registry")
@@ -61,7 +69,7 @@ func main() {
 	groupApp := groupwebapp.NewWebApp(dbPersistence, &privateKey.PublicKey)
 	passwordResetApp := passwordresetwebapp.NewWebApp(dbPersistence, mailer.New(config.Loaded.SMTP), config.Loaded.PasswordReset)
 	adminApp := adminwebapp.NewWebApp(dbPersistence, &privateKey.PublicKey)
-	internalApp := internalwebapp.NewWebApp(dbPersistence, internalwebapp.ParseTokenList(config.Loaded.Auth.ServiceTokens))
+	internalApp := internalwebapp.NewWebApp(dbPersistence)
 
 	router := mux.NewRouter()
 	router.Use(cloudtoken.Middleware(
@@ -106,9 +114,25 @@ func main() {
 	huma.Get(api, "/cloud-user-registry/v0/admin/users", adminApp.ListUsers)
 	huma.Delete(api, "/cloud-user-registry/v0/admin/users/{userId:[0-9]+}", adminApp.DeleteUser)
 
+	clientset, err := k8sauth.NewInClusterClientset(config.Loaded.Kubernetes.ApiserverProxyURL)
+	if err != nil {
+		logging.Error("failed to build in-cluster Kubernetes clientset: "+err.Error(), context.Background())
+		os.Exit(1)
+	}
+	namespace := config.Loaded.Debug.Namespace
+	if namespace == "" {
+		namespace, err = k8sauth.CurrentNamespace()
+		if err != nil {
+			logging.Error("failed to determine this pod's own namespace: "+err.Error(), context.Background())
+			os.Exit(1)
+		}
+	}
+
 	// Internal-only API for other cloud services, on its own port so the
-	// public ingress can never route to it.
+	// public ingress can never route to it. The handlers don't authenticate
+	// the caller themselves; this middleware does it for every route.
 	internalRouter := mux.NewRouter()
+	internalRouter.Use(k8sauth.RequireServiceAccount(clientset, internalTrustedServiceAccountNames, config.Loaded.Internal.TokenAudience, namespace))
 	internalHumaConfig := huma.DefaultConfig("cloud-user-registry-internal", "1.0.0")
 	internalHumaConfig.OpenAPIPath = "/cloud-user-registry/internal/openapi"
 	internalHumaConfig.DocsPath = ""

@@ -31,10 +31,6 @@ type AuthConfig struct {
 	RefreshSecret          string `json:"refresh-secret" mapstructure:"refresh-secret"`
 	UseTokenExpiryMinutes  int    `json:"use-token-expiry-minutes" mapstructure:"use-token-expiry-minutes"`
 	RefreshTokenExpiryDays int    `json:"refresh-token-expiry-days" mapstructure:"refresh-token-expiry-days"`
-	// ServiceTokens is a comma-separated list of static bearer tokens other
-	// cloud services (appliance-registry) use to call the internal endpoints.
-	// A list so a token can be rotated without a synchronized cutover.
-	ServiceTokens string `json:"service-tokens" mapstructure:"service-tokens"`
 }
 
 func (conf AuthConfig) Validate() error {
@@ -43,9 +39,6 @@ func (conf AuthConfig) Validate() error {
 	}
 	if conf.RefreshSecret == "" {
 		return errors.New("must supply auth refresh-secret")
-	}
-	if conf.ServiceTokens == "" {
-		return errors.New("must supply auth service-tokens")
 	}
 	return nil
 }
@@ -85,6 +78,42 @@ func (conf PasswordResetConfig) Validate() error {
 	return nil
 }
 
+// InternalConfig configures the internal listener used only by other cloud
+// services, each authenticated as its own Kubernetes ServiceAccount via the
+// TokenReview API (huemie-lib/k8sauth).
+type InternalConfig struct {
+	// TokenAudience is the audience a caller's ServiceAccount token must have
+	// been issued for. Must match the `audience` on the callers' projected
+	// ServiceAccount token volumes.
+	TokenAudience string `json:"token-audience" mapstructure:"token-audience"`
+}
+
+func (conf InternalConfig) Validate() error {
+	if conf.TokenAudience == "" {
+		return errors.New("must supply internal token-audience")
+	}
+	return nil
+}
+
+// KubernetesConfig configures this process's own Kubernetes clientset, used
+// to verify the ServiceAccount tokens presented to the internal listener.
+type KubernetesConfig struct {
+	// ApiserverProxyURL, if set, routes TokenReview calls through an HTTP
+	// CONNECT proxy dedicated to reaching the apiserver -- see
+	// huemie-lib/k8sauth.NewInClusterClientset for why this is its own
+	// setting rather than a generic HTTPS_PROXY env var.
+	ApiserverProxyURL string `json:"apiserver-proxy-url" mapstructure:"apiserver-proxy-url"`
+}
+
+// DebugConfig holds settings that exist only to make local development
+// possible and must never be set in a real deployment.
+type DebugConfig struct {
+	// Namespace overrides huemie-lib/k8sauth.CurrentNamespace() for the
+	// internal listener's ServiceAccount check. Only needed when running
+	// outside a pod. Left empty, the real namespace is read as normal.
+	Namespace string `json:"namespace" mapstructure:"namespace"`
+}
+
 type Config struct {
 	Database      DatabaseConfig      `json:"database" mapstructure:"database"`
 	Auth          AuthConfig          `json:"auth" mapstructure:"auth"`
@@ -94,9 +123,12 @@ type Config struct {
 	// InternalPort serves the endpoints meant only for other cloud services
 	// (see internalwebapp). It is deliberately a separate listener from Port:
 	// the public ingress routes to Port and never to this one, so these
-	// endpoints are not reachable from the internet at all, and the service
-	// token is defence in depth rather than the only barrier.
-	InternalPort int `json:"internal-port" mapstructure:"internal-port"`
+	// endpoints are not reachable from the internet at all, and the
+	// ServiceAccount check is defence in depth rather than the only barrier.
+	InternalPort int              `json:"internal-port" mapstructure:"internal-port"`
+	Internal     InternalConfig   `json:"internal" mapstructure:"internal"`
+	Kubernetes   KubernetesConfig `json:"kubernetes" mapstructure:"kubernetes"`
+	Debug        DebugConfig      `json:"debug" mapstructure:"debug"`
 }
 
 func (conf Config) Validate() error {
@@ -110,6 +142,9 @@ func (conf Config) Validate() error {
 		return err
 	}
 	if err := conf.PasswordReset.Validate(); err != nil {
+		return err
+	}
+	if err := conf.Internal.Validate(); err != nil {
 		return err
 	}
 	return nil
@@ -135,7 +170,6 @@ func init() {
 	viper.SetDefault("auth.use-token-expiry-minutes", 10)
 	viper.BindEnv("auth.refresh-token-expiry-days")
 	viper.SetDefault("auth.refresh-token-expiry-days", 7)
-	viper.BindEnv("auth.service-tokens")
 
 	viper.BindEnv("smtp.host")
 	viper.BindEnv("smtp.port")
@@ -156,6 +190,15 @@ func init() {
 	viper.SetDefault("port", 8080)
 	viper.BindEnv("internal-port")
 	viper.SetDefault("internal-port", 8081)
+
+	viper.BindEnv("internal.token-audience")
+	viper.SetDefault("internal.token-audience", "humi-cloud-user-registry-internal")
+
+	viper.BindEnv("kubernetes.apiserver-proxy-url")
+
+	// Local-development-only override. Never set this in a real deployment --
+	// see DebugConfig.
+	viper.BindEnv("debug.namespace")
 
 	err := viper.Unmarshal(&Loaded)
 	if err != nil {
