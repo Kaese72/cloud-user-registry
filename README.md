@@ -41,8 +41,8 @@ A *platform admin* operates Humi Cloud itself. This is unrelated to a
 A platform admin can:
 
 * list every **User**, with all their **Group** memberships
-  (`GET /cloud-user-registry/v0/admin/users`)
-* delete a **User** (`DELETE /cloud-user-registry/v0/admin/users/{userId}`).
+  (`GET /service/cloud-user-registry/v0/admin/users`)
+* delete a **User** (`DELETE /service/cloud-user-registry/v0/admin/users/{userId}`).
   Their memberships, invitations and password resets go with them, and so
   does every **Group** in which they were the only member. Deletion is
   refused (`409`) if they *own* a **Group** that has other members, since
@@ -65,7 +65,7 @@ It is not in the `use` token. Every admin endpoint looks it up on each
 call, so removing it takes effect immediately. `GET /users/me` returns it
 as `platformAdmin` so cloud-ui knows whether to show the admin pages, and
 the internal listener answers other services at
-`GET /cloud-user-registry/v0/internal/users/{userId}/platform-admin`.
+`GET /service/cloud-user-registry-internal/v0/users/{userId}/platform-admin`.
 
 A deleted user's `use` token stays valid until it expires (at most
 `use-token-expiry-minutes`), but their refresh token stops working at once:

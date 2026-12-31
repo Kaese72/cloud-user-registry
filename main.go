@@ -74,45 +74,45 @@ func main() {
 	router := mux.NewRouter()
 	router.Use(cloudtoken.Middleware(
 		&privateKey.PublicKey,
-		"/cloud-user-registry/v0/registration",
-		"/cloud-user-registry/v0/authentication/login",
-		"/cloud-user-registry/v0/authentication/logout",
-		"/cloud-user-registry/v0/authentication/password-reset",
-		"/cloud-user-registry/docs",
-		"/cloud-user-registry/openapi",
+		"/service/cloud-user-registry/v0/registration",
+		"/service/cloud-user-registry/v0/authentication/login",
+		"/service/cloud-user-registry/v0/authentication/logout",
+		"/service/cloud-user-registry/v0/authentication/password-reset",
+		"/service/cloud-user-registry/docs",
+		"/service/cloud-user-registry/openapi",
 	))
 	humaConfig := huma.DefaultConfig("cloud-user-registry", "1.0.0")
-	humaConfig.OpenAPIPath = "/cloud-user-registry/openapi"
-	humaConfig.DocsPath = "/cloud-user-registry/docs"
+	humaConfig.OpenAPIPath = "/service/cloud-user-registry/openapi"
+	humaConfig.DocsPath = "/service/cloud-user-registry/docs"
 	api := humamux.New(router, humaConfig)
 
-	huma.Post(api, "/cloud-user-registry/v0/registration", authApp.Register)
-	huma.Post(api, "/cloud-user-registry/v0/authentication/login", authApp.Login)
-	huma.Post(api, "/cloud-user-registry/v0/authentication/logout", authApp.Logout)
-	huma.Post(api, "/cloud-user-registry/v0/groups/{groupId:[0-9]+}/select", authApp.SelectGroup)
+	huma.Post(api, "/service/cloud-user-registry/v0/registration", authApp.Register)
+	huma.Post(api, "/service/cloud-user-registry/v0/authentication/login", authApp.Login)
+	huma.Post(api, "/service/cloud-user-registry/v0/authentication/logout", authApp.Logout)
+	huma.Post(api, "/service/cloud-user-registry/v0/groups/{groupId:[0-9]+}/select", authApp.SelectGroup)
 
-	huma.Post(api, "/cloud-user-registry/v0/authentication/password-reset", passwordResetApp.RequestReset)
-	huma.Post(api, "/cloud-user-registry/v0/authentication/password-reset/confirm", passwordResetApp.ConfirmReset)
+	huma.Post(api, "/service/cloud-user-registry/v0/authentication/password-reset", passwordResetApp.RequestReset)
+	huma.Post(api, "/service/cloud-user-registry/v0/authentication/password-reset/confirm", passwordResetApp.ConfirmReset)
 
-	huma.Get(api, "/cloud-user-registry/v0/users/me", userApp.GetMe)
-	huma.Put(api, "/cloud-user-registry/v0/users/me", userApp.UpdateMe)
-	huma.Put(api, "/cloud-user-registry/v0/users/me/password", userApp.UpdateMyPassword)
+	huma.Get(api, "/service/cloud-user-registry/v0/users/me", userApp.GetMe)
+	huma.Put(api, "/service/cloud-user-registry/v0/users/me", userApp.UpdateMe)
+	huma.Put(api, "/service/cloud-user-registry/v0/users/me/password", userApp.UpdateMyPassword)
 
-	huma.Get(api, "/cloud-user-registry/v0/groups", groupApp.ListMyGroups)
-	huma.Get(api, "/cloud-user-registry/v0/groups/current", groupApp.GetCurrentGroup)
-	huma.Patch(api, "/cloud-user-registry/v0/groups/current", groupApp.UpdateCurrentGroup)
-	huma.Get(api, "/cloud-user-registry/v0/groups/current/members", groupApp.ListCurrentGroupMembers)
-	huma.Put(api, "/cloud-user-registry/v0/groups/current/members/{userId:[0-9]+}/admin", groupApp.SetMemberAdmin)
-	huma.Delete(api, "/cloud-user-registry/v0/groups/current/members/{userId:[0-9]+}", groupApp.RemoveMember)
+	huma.Get(api, "/service/cloud-user-registry/v0/groups", groupApp.ListMyGroups)
+	huma.Get(api, "/service/cloud-user-registry/v0/groups/current", groupApp.GetCurrentGroup)
+	huma.Patch(api, "/service/cloud-user-registry/v0/groups/current", groupApp.UpdateCurrentGroup)
+	huma.Get(api, "/service/cloud-user-registry/v0/groups/current/members", groupApp.ListCurrentGroupMembers)
+	huma.Put(api, "/service/cloud-user-registry/v0/groups/current/members/{userId:[0-9]+}/admin", groupApp.SetMemberAdmin)
+	huma.Delete(api, "/service/cloud-user-registry/v0/groups/current/members/{userId:[0-9]+}", groupApp.RemoveMember)
 
-	huma.Post(api, "/cloud-user-registry/v0/groups/current/invitations", groupApp.CreateInvitation)
-	huma.Get(api, "/cloud-user-registry/v0/invitations", groupApp.ListMyInvitations)
-	huma.Post(api, "/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/accept", groupApp.AcceptInvitation)
-	huma.Post(api, "/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/decline", groupApp.DeclineInvitation)
+	huma.Post(api, "/service/cloud-user-registry/v0/groups/current/invitations", groupApp.CreateInvitation)
+	huma.Get(api, "/service/cloud-user-registry/v0/invitations", groupApp.ListMyInvitations)
+	huma.Post(api, "/service/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/accept", groupApp.AcceptInvitation)
+	huma.Post(api, "/service/cloud-user-registry/v0/invitations/{invitationId:[0-9]+}/decline", groupApp.DeclineInvitation)
 
 	// Platform admin endpoints - see the README's "Platform admins".
-	huma.Get(api, "/cloud-user-registry/v0/admin/users", adminApp.ListUsers)
-	huma.Delete(api, "/cloud-user-registry/v0/admin/users/{userId:[0-9]+}", adminApp.DeleteUser)
+	huma.Get(api, "/service/cloud-user-registry/v0/admin/users", adminApp.ListUsers)
+	huma.Delete(api, "/service/cloud-user-registry/v0/admin/users/{userId:[0-9]+}", adminApp.DeleteUser)
 
 	clientset, err := k8sauth.NewInClusterClientset(config.Loaded.Kubernetes.ApiserverProxyURL)
 	if err != nil {
@@ -134,11 +134,11 @@ func main() {
 	internalRouter := mux.NewRouter()
 	internalRouter.Use(k8sauth.RequireServiceAccount(clientset, internalTrustedServiceAccountNames, config.Loaded.Internal.TokenAudience, namespace))
 	internalHumaConfig := huma.DefaultConfig("cloud-user-registry-internal", "1.0.0")
-	internalHumaConfig.OpenAPIPath = "/cloud-user-registry/internal/openapi"
+	internalHumaConfig.OpenAPIPath = "/service/cloud-user-registry-internal/openapi"
 	internalHumaConfig.DocsPath = ""
 	internalAPI := humamux.New(internalRouter, internalHumaConfig)
-	huma.Get(internalAPI, "/cloud-user-registry/v0/internal/groups/{groupId:[0-9]+}/members/{userId:[0-9]+}", internalApp.GetGroupMember)
-	huma.Get(internalAPI, "/cloud-user-registry/v0/internal/users/{userId:[0-9]+}/platform-admin", internalApp.GetPlatformAdmin)
+	huma.Get(internalAPI, "/service/cloud-user-registry-internal/v0/groups/{groupId:[0-9]+}/members/{userId:[0-9]+}", internalApp.GetGroupMember)
+	huma.Get(internalAPI, "/service/cloud-user-registry-internal/v0/users/{userId:[0-9]+}/platform-admin", internalApp.GetPlatformAdmin)
 	go func() {
 		if err := http.ListenAndServe(fmt.Sprintf(":%d", config.Loaded.InternalPort), telemetry.Router(internalRouter)); err != nil {
 			logging.Error(err.Error(), context.TODO())

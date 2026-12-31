@@ -20,7 +20,7 @@ import (
 )
 
 const refreshCookieName = "refresh-token"
-const refreshCookiePath = "/cloud-user-registry/v0/authentication/login"
+const refreshCookiePath = "/service/cloud-user-registry/v0/authentication/login"
 
 type persistenceDB interface {
 	persistence.AuthPersistenceDB

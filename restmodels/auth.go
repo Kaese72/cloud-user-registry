@@ -16,7 +16,7 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
-	UseToken string `json:"use-token"`
+	UseToken string `json:"useToken"`
 }
 
 // RequestPasswordResetRequest is the payload to trigger a password reset
